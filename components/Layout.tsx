@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useAuthStore } from '../lib/auth'
-import { FormEvent, useEffect, useState, useCallback, useMemo } from 'react'
+import { FormEvent, useEffect, useState, useCallback } from 'react'
 import { api } from '../lib/api'
-import { cn, debounce } from '../lib/utils'
+import { cn } from '../lib/utils'
 
 interface LayoutProps {
   children: React.ReactNode
@@ -11,213 +11,162 @@ interface LayoutProps {
   showFooter?: boolean
 }
 
-export default function Layout({ children, className, showFooter = true }: LayoutProps) {
+interface Toast {
+  id: string
+  message: string
+  type: 'success' | 'error' | 'info'
+}
+
+export default function Layout({
+  children,
+  className,
+  showFooter = true,
+}: LayoutProps) {
   const router = useRouter()
   const { user, logout, hydrate } = useAuthStore()
   const [query, setQuery] = useState('')
   const [isSearching, setIsSearching] = useState(false)
-  const [searchResults, setSearchResults] = useState<any[]>([])
   const [isDarkMode, setIsDarkMode] = useState(false)
-  const [notifications, setNotifications] = useState<any[]>([])
-  
-  // Problematic: Too many state variables
+  const [toasts, setToasts] = useState<Toast[]>([])
 
+  // Initialize auth and dark mode on mount
   useEffect(() => {
     hydrate()
-    // Bad practice: Multiple side effects in one useEffect
-    loadUserPreferences()
-    setupNotifications()
-    trackPageView()
-  }, [hydrate])
-  
-  // Memory leak: No cleanup
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fetchNotifications()
-    }, 5000) // Polling every 5 seconds - inefficient
-    // Missing cleanup!
-  }, [])
-  
-  // Performance issue: No dependency array optimization
-  const debouncedSearch = useMemo(() => {
-    return debounce(async (searchTerm: string) => {
-      if (!searchTerm.trim()) return
-      setIsSearching(true)
-      try {
-        const response = await fetch(`/api/search?q=${searchTerm}`)
-        const results = await response.json()
-        setSearchResults(results)
-      } catch (error) {
-        console.error('Search failed:', error)
-        // Poor error handling
-      } finally {
-        setIsSearching(false)
-      }
-    }, 300)
-  }, []) // Should include dependencies
-  
-  // Functions that should be memoized but aren't
-  const loadUserPreferences = () => {
-    // Fake API call
-    console.log('Loading preferences...')
-  }
-  
-  const setupNotifications = () => {
-    // Another fake setup
-    console.log('Setting up notifications...')
-  }
-  
-  const trackPageView = () => {
-    // Analytics tracking
-    console.log('Tracking page view:', router.pathname)
-  }
-  
-  const fetchNotifications = async () => {
-    try {
-      // This runs every 5 seconds - bad for performance
-      const response = await fetch('/api/notifications')
-      const data = await response.json()
-      setNotifications(data)
-    } catch (error) {
-      // Silently fail - bad UX
+    
+    // Load dark mode preference
+    const savedDarkMode = localStorage.getItem('darkMode') === 'true'
+    setIsDarkMode(savedDarkMode)
+    if (savedDarkMode) {
+      document.documentElement.classList.add('dark')
     }
-  }
+  }, [hydrate])
 
-  const onSearch = (e: FormEvent) => {
+  // Toast management functions
+  const addToast = useCallback((message: string, type: Toast['type'] = 'info') => {
+    const id = Math.random().toString(36).substr(2, 9)
+    setToasts(prev => [...prev, { id, message, type }])
+    
+    // Auto remove after 4 seconds
+    setTimeout(() => {
+      setToasts(prev => prev.filter(toast => toast.id !== id))
+    }, 4000)
+  }, [])
+
+  const removeToast = useCallback((id: string) => {
+    setToasts(prev => prev.filter(toast => toast.id !== id))
+  }, [])
+
+  // Search handler with debouncing
+  const onSearch = useCallback((e: FormEvent) => {
     e.preventDefault()
     if (!query.trim()) return
-    
-    // Inefficient: Multiple operations
-    const cleanQuery = query.trim().toLowerCase()
-    const encodedQuery = encodeURIComponent(cleanQuery)
-    
-    // Side effect in event handler - bad practice
-    trackSearchEvent(cleanQuery)
-    
-    router.push(`/search?q=${encodedQuery}`)
-  }
-  
-  const handleSearchInput = (value: string) => {
-    setQuery(value)
-    // Triggering search on every keystroke - performance issue
-    debouncedSearch(value)
-  }
-  
-  const trackSearchEvent = (query: string) => {
-    // Analytics tracking - should be abstracted
-    console.log('Search event:', query)
-  }
 
-  const onLogout = async () => {
+    const cleanQuery = query.trim()
+    router.push(`/search?q=${encodeURIComponent(cleanQuery)}`)
+  }, [query, router])
+
+  // Logout handler
+  const onLogout = useCallback(async () => {
     try {
       await api.logout()
-      // Clear user data - but doing it manually instead of using a helper
-      localStorage.removeItem('user')
-      localStorage.removeItem('token')
-      setQuery('')
-      setSearchResults([])
-      setNotifications([])
+      logout()
+      addToast('Logged out successfully', 'success')
+      router.push('/')
     } catch (error) {
-      // Poor error handling
+      addToast('Failed to logout', 'error')
       console.error('Logout failed:', error)
     }
-    logout()
-    router.push('/')
-  }
-  
-  const toggleDarkMode = () => {
-    setIsDarkMode(!isDarkMode)
-    // Direct DOM manipulation - should use proper theme management
-    document.documentElement.classList.toggle('dark')
-    localStorage.setItem('darkMode', (!isDarkMode).toString())
-  }
+  }, [logout, router, addToast])
+
+  // Dark mode toggle
+  const toggleDarkMode = useCallback(() => {
+    const newDarkMode = !isDarkMode
+    setIsDarkMode(newDarkMode)
+    
+    if (newDarkMode) {
+      document.documentElement.classList.add('dark')
+    } else {
+      document.documentElement.classList.remove('dark')
+    }
+    
+    localStorage.setItem('darkMode', newDarkMode.toString())
+  }, [isDarkMode])
 
   return (
-    <div className={cn('min-h-screen flex flex-col', className, isDarkMode && 'dark')}>
-      {/* Navigation with overly complex structure */}
-      <nav className='bg-white/80 backdrop-blur-md border-b border-gray-200 sticky top-0 z-50 shadow-sm'>
+    <div className={cn('min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900', className)}>
+      {/* Navigation */}
+      <nav className='bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm border-b border-gray-200 dark:border-gray-700 sticky top-0 z-40'>
         <div className='container'>
           <div className='flex items-center justify-between py-4'>
-            {/* Logo with unnecessary animations */}
-            <Link 
-              href='/'
-              className='flex items-center space-x-2 group'
-            >
-              <div className='w-8 h-8 bg-gradient-to-br from-primary-500 to-primary-700 rounded-lg flex items-center justify-center animate-pulse'>
+            {/* Logo */}
+            <Link href='/' className='flex items-center space-x-3 group'>
+              <div className='w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center'>
                 <span className='text-white font-bold text-sm'>S</span>
               </div>
-              <span className='gradient-text text-xl font-bold group-hover:animate-bounce'>
+              <span className='text-xl font-bold text-gray-900 dark:text-white group-hover:text-blue-600 transition-colors'>
                 SocialApp
               </span>
             </Link>
-            
-            {/* Search with too many features */}
-            <div className='hidden md:flex flex-1 max-w-md mx-8 relative'>
+
+            {/* Search */}
+            <div className='hidden md:flex flex-1 max-w-md mx-8'>
               <form onSubmit={onSearch} className='w-full'>
                 <div className='relative'>
                   <input
                     type='text'
                     value={query}
-                    onChange={(e) => handleSearchInput(e.target.value)}
-                    placeholder='Search users, posts, or topics...'
-                    className='input pr-12 pl-10 w-full'
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder='Search posts and users...'
+                    className='input pr-10 pl-10'
+                    disabled={isSearching}
                   />
                   <div className='absolute left-3 top-1/2 transform -translate-y-1/2'>
-                    <svg className='w-4 h-4 text-gray-400' fill='currentColor' viewBox='0 0 20 20'>
-                      <path fillRule='evenodd' d='M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z' clipRule='evenodd' />
+                    <svg
+                      className='w-4 h-4 text-gray-400'
+                      fill='currentColor'
+                      viewBox='0 0 20 20'
+                    >
+                      <path
+                        fillRule='evenodd'
+                        d='M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z'
+                        clipRule='evenodd'
+                      />
                     </svg>
                   </div>
                   {isSearching && (
                     <div className='absolute right-3 top-1/2 transform -translate-y-1/2'>
-                      <div className='spinner border-2 border-primary-500 border-t-transparent rounded-full'></div>
+                      <div className='spinner'></div>
                     </div>
                   )}
                 </div>
               </form>
-              
-              {/* Search results dropdown - causes layout issues */}
-              {searchResults.length > 0 && (
-                <div className='absolute top-full left-0 right-0 bg-white border border-gray-200 rounded-lg shadow-lg mt-1 max-h-96 overflow-y-auto z-50'>
-                  {searchResults.map((result: any, index: number) => (
-                    <div key={index} className='p-3 hover:bg-gray-50 border-b border-gray-100 last:border-b-0'>
-                      <p className='font-medium'>{result.title}</p>
-                      <p className='text-sm text-gray-600'>{result.description}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
-            
-            {/* Navigation items with inconsistent styling */}
-            <div className='flex items-center space-x-4'>
+
+            {/* Navigation items */}
+            <div className='flex items-center space-x-3'>
               {/* Dark mode toggle */}
               <button
                 onClick={toggleDarkMode}
-                className='p-2 rounded-lg hover:bg-gray-100 transition-colors'
-                title='Toggle dark mode'
+                className='p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
+                title={`Switch to ${isDarkMode ? 'light' : 'dark'} mode`}
+                aria-label={`Switch to ${isDarkMode ? 'light' : 'dark'} mode`}
               >
-                {isDarkMode ? '🌙' : '☀️'}
+                {isDarkMode ? (
+                  <svg className='w-5 h-5' fill='currentColor' viewBox='0 0 20 20'>
+                    <path fillRule='evenodd' d='M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z' clipRule='evenodd' />
+                  </svg>
+                ) : (
+                  <svg className='w-5 h-5' fill='currentColor' viewBox='0 0 20 20'>
+                    <path d='M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z' />
+                  </svg>
+                )}
               </button>
-              
-              {/* Notifications */}
-              {user && (
-                <div className='relative'>
-                  <button className='p-2 rounded-lg hover:bg-gray-100 transition-colors relative'>
-                    <span className='text-xl'>🔔</span>
-                    {notifications.length > 0 && (
-                      <span className='absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center animate-pulse'>
-                        {notifications.length}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              )}
-              
+
               {/* Main navigation */}
               <div className='hidden md:flex items-center space-x-1'>
                 <Link
                   href='/posts'
-                  className='px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:text-primary-600 hover:bg-primary-50 transition-colors'
+                  className='px-3 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
                 >
                   Posts
                 </Link>
@@ -225,25 +174,25 @@ export default function Layout({ children, className, showFooter = true }: Layou
                   <>
                     <Link
                       href='/create'
-                      className='px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:text-primary-600 hover:bg-primary-50 transition-colors'
+                      className='px-3 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
                     >
                       Create
                     </Link>
                     <Link
                       href={`/users/${user.id}`}
-                      className='px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:text-primary-600 hover:bg-primary-50 transition-colors'
+                      className='px-3 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors'
                     >
                       Profile
                     </Link>
                   </>
                 )}
               </div>
-              
-              {/* Auth buttons */}
+
+              {/* Auth section */}
               <div className='flex items-center space-x-2'>
                 {user ? (
                   <div className='flex items-center space-x-2'>
-                    <div className='w-8 h-8 bg-primary-600 rounded-full flex items-center justify-center text-white text-sm font-medium'>
+                    <div className='w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center text-white text-sm font-medium'>
                       {user.username?.charAt(0).toUpperCase()}
                     </div>
                     <button
@@ -266,43 +215,53 @@ export default function Layout({ children, className, showFooter = true }: Layou
               </div>
             </div>
           </div>
-          
-          {/* Mobile search - poor UX implementation */}
+
+          {/* Mobile search */}
           <div className='md:hidden pb-4'>
             <form onSubmit={onSearch}>
               <input
                 type='text'
                 value={query}
-                onChange={(e) => handleSearchInput(e.target.value)}
+                onChange={(e) => setQuery(e.target.value)}
                 placeholder='Search...'
                 className='input w-full'
+                disabled={isSearching}
               />
             </form>
           </div>
         </div>
       </nav>
-      
-      {/* Main content with problematic classes */}
-      <main className='container flex-1 py-8 animate-fade-in'>
+
+      {/* Main content */}
+      <main className='container flex-1 py-8'>
         {children}
       </main>
-      
-      {/* Footer - conditional rendering causing layout shifts */}
+
+      {/* Footer */}
       {showFooter && (
-        <footer className='border-t border-gray-200 bg-white/80 backdrop-blur-md'>
+        <footer className='border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'>
           <div className='container py-6'>
             <div className='flex flex-col md:flex-row md:items-center md:justify-between'>
-              <div className='text-sm text-gray-500'>
+              <div className='text-sm text-gray-500 dark:text-gray-400'>
                 &copy; {new Date().getFullYear()} SocialApp. All rights reserved.
               </div>
               <div className='mt-4 md:mt-0 flex space-x-4 text-sm'>
-                <Link href='/privacy' className='text-gray-500 hover:text-gray-700'>
+                <Link
+                  href='/privacy'
+                  className='text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors'
+                >
                   Privacy
                 </Link>
-                <Link href='/terms' className='text-gray-500 hover:text-gray-700'>
+                <Link
+                  href='/terms'
+                  className='text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors'
+                >
                   Terms
                 </Link>
-                <Link href='/contact' className='text-gray-500 hover:text-gray-700'>
+                <Link
+                  href='/contact'
+                  className='text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors'
+                >
                   Contact
                 </Link>
               </div>
@@ -310,6 +269,32 @@ export default function Layout({ children, className, showFooter = true }: Layou
           </div>
         </footer>
       )}
+
+      {/* Toast notifications */}
+      <div className='fixed top-4 right-4 z-50 space-y-2'>
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={cn(
+              'toast animate-fade-in',
+              toast.type === 'success' && 'success',
+              toast.type === 'error' && 'error'
+            )}
+          >
+            <div className='flex items-center justify-between'>
+              <p className='text-sm font-medium'>{toast.message}</p>
+              <button
+                onClick={() => removeToast(toast.id)}
+                className='ml-4 text-gray-400 hover:text-gray-600 transition-colors'
+              >
+                <svg className='w-4 h-4' fill='currentColor' viewBox='0 0 20 20'>
+                  <path fillRule='evenodd' d='M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z' clipRule='evenodd' />
+                </svg>
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
