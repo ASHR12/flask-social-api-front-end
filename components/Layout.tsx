@@ -29,21 +29,22 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className='min-h-screen flex flex-col'>
-      <nav className='bg-white border-b border-gray-200'>
-        <div className='container flex items-center gap-4 py-3'>
-          <Link className='font-semibold text-blue-600' href='/'>
-            SocialApp
+      <nav className='bg-white border-b border-gray-200 sticky top-0 z-50'>
+        <div className='container flex items-center gap-4 py-4'>
+          <Link className='text-xl lg:text-2xl font-bold text-primary-600' href='/'>
+            <span className='hidden sm:inline'>SocialApp</span>
+            <span className='sm:hidden'>SA</span>
           </Link>
-          <form onSubmit={onSearch} className='ml-auto hidden sm:block'>
+          <form onSubmit={onSearch} className='ml-auto hidden lg:block'>
             <input
               type='text'
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder='Search users...'
-              className='border rounded px-3 py-1 w-64'
+              className='px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 w-64'
             />
           </form>
-          <div className='ml-auto sm:ml-2 flex items-center gap-3'>
+          <div className='ml-auto lg:ml-4 flex items-center gap-3'>
             <Link
               href='/posts'
               className='text-sm text-gray-700 hover:text-black'
@@ -74,17 +75,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             )}
             {!user && (
               <>
-                <Link
-                  href='/login'
-                  className='text-sm text-gray-700 hover:text-black'
-                >
+                <Link href='/login' className='btn btn-primary text-sm hidden sm:inline-block'>
                   Login
                 </Link>
-                <Link
-                  href='/register'
-                  className='text-sm text-gray-700 hover:text-black'
-                >
-                  Register
+                <Link href='/register' className='btn btn-primary text-sm'>
+                  <span className='hidden sm:inline'>Register</span>
+                  <span className='sm:hidden'>Join</span>
                 </Link>
               </>
             )}
