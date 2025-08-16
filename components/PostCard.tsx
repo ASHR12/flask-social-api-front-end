@@ -39,7 +39,7 @@ export default function PostCard({
           </time>
         </div>
       </div>
-      
+
       <Link href={`/posts/${post.id}`} className='block group'>
         <h3 className='text-xl font-bold text-gray-900 group-hover:text-primary-600 transition-colors mb-3'>
           {post.title}
@@ -49,7 +49,7 @@ export default function PostCard({
           {post.content.length > 240 ? '…' : ''}
         </p>
       </Link>
-      
+
       <div className='flex items-center gap-6 mt-6 pt-4 border-t border-gray-100'>
         <span className='flex items-center gap-2 text-gray-600'>
           ❤️ {post.likes_count}

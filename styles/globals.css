@@ -29,3 +29,11 @@ body {
 .card {
   @apply bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow;
 }
+
+.btn:hover {
+  @apply transform -translate-y-0.5 shadow-lg;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
