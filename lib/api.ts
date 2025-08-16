@@ -20,22 +20,58 @@ async function apiFetch<T>(
     ...(options.headers as Record<string, string>),
   }
 
+  const state = useAuthStore.getState()
   if (auth) {
-    const { accessToken } = useAuthStore.getState()
+    const { accessToken } = state
     if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
   }
 
-  const resp = await fetch(url, { ...options, headers })
-  const contentType = resp.headers.get('content-type') || ''
-  const isJSON = contentType.includes('application/json')
-  const body = isJSON ? await resp.json() : null
+  const doFetch = async () => {
+    const resp = await fetch(url, { ...options, headers })
+    const contentType = resp.headers.get('content-type') || ''
+    const isJSON = contentType.includes('application/json')
+    const body = isJSON ? await resp.json() : null
+    return { resp, body }
+  }
+
+  let { resp, body } = await doFetch()
+
+  if (auth && (resp.status === 401 || resp.status === 422)) {
+    // Attempt token refresh using refresh token
+    const { refreshToken, user } = state
+    if (refreshToken) {
+      try {
+        const refreshResp = await fetch(`${BASE_URL}/api/auth/refresh`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${refreshToken}`,
+          },
+        })
+        const refreshJson = await refreshResp.json()
+        if (refreshResp.ok && refreshJson?.data?.access_token) {
+          // Update access token and retry
+          const newAccess = refreshJson.data.access_token as string
+          useAuthStore.getState().setAuth(user!, newAccess, refreshToken)
+          headers['Authorization'] = `Bearer ${newAccess}`
+          const retry = await doFetch()
+          resp = retry.resp
+          body = retry.body
+        } else {
+          // Refresh failed, logout
+          useAuthStore.getState().logout()
+        }
+      } catch {
+        useAuthStore.getState().logout()
+      }
+    }
+  }
 
   if (!resp.ok) {
     const msg = body?.message || body?.error || resp.statusText
     throw new Error(msg)
   }
 
-  // Most endpoints return standardized success wrapper
   if (body && typeof body === 'object' && 'data' in body) {
     return (body as ApiResponse<T>).data
   }

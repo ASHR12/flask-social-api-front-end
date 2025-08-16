@@ -13,6 +13,7 @@ export default function CreatePostPage() {
 
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -21,7 +22,11 @@ export default function CreatePostPage() {
     setLoading(true)
     setError(null)
     try {
-      const res = await api.createPost({ title, content })
+      const res = await api.createPost({
+        title,
+        content,
+        image_url: imageUrl || null,
+      })
       router.push(`/posts/${res.id}`)
     } catch (e: any) {
       setError(e.message || 'Failed to create post')
@@ -51,6 +56,15 @@ export default function CreatePostPage() {
               value={content}
               onChange={(e) => setContent(e.target.value)}
               required
+            />
+          </div>
+          <div>
+            <label className='block text-sm mb-1'>Image URL (optional)</label>
+            <input
+              className='w-full border rounded px-3 py-2'
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder='https://...'
             />
           </div>
           {error && <p className='text-sm text-red-600'>{error}</p>}

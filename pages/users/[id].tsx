@@ -4,6 +4,7 @@ import { api } from '../../lib/api'
 import { useAuthStore } from '../../lib/auth'
 import { useEffect, useState } from 'react'
 import PostCard, { Post } from '../../components/PostCard'
+import Link from 'next/link'
 
 export default function UserProfilePage() {
   const router = useRouter()
@@ -12,6 +13,8 @@ export default function UserProfilePage() {
   const [bio, setBio] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [saving, setSaving] = useState(false)
+  const [tab, setTab] = useState<'posts' | 'followers' | 'following'>('posts')
+  const [page, setPage] = useState(1)
 
   useEffect(() => {
     hydrate()
@@ -22,8 +25,23 @@ export default function UserProfilePage() {
     () => api.userProfile(userId)
   )
   const { data: posts } = useSWR(
-    () => (userId ? ['/api/posts', 'user', userId] : null),
-    () => api.listPosts({ user_id: userId, page: 1, per_page: 10 })
+    () =>
+      userId && tab === 'posts' ? ['/api/posts', 'user', userId, page] : null,
+    () => api.listPosts({ user_id: userId, page, per_page: 10 })
+  )
+  const { data: followers } = useSWR(
+    () =>
+      userId && tab === 'followers'
+        ? ['/api/users', userId, 'followers', page]
+        : null,
+    () => api.followers(userId, { page, per_page: 20 })
+  )
+  const { data: following } = useSWR(
+    () =>
+      userId && tab === 'following'
+        ? ['/api/users', userId, 'following', page]
+        : null,
+    () => api.following(userId, { page, per_page: 20 })
   )
 
   useEffect(() => {
@@ -59,6 +77,19 @@ export default function UserProfilePage() {
       setSaving(false)
     }
   }
+
+  const list =
+    tab === 'posts'
+      ? posts?.posts
+      : tab === 'followers'
+      ? followers?.followers
+      : following?.following
+  const pagination =
+    tab === 'posts'
+      ? posts?.pagination
+      : tab === 'followers'
+      ? followers?.pagination
+      : following?.pagination
 
   return (
     <div className='space-y-6'>
@@ -118,12 +149,95 @@ export default function UserProfilePage() {
       </div>
 
       <div>
-        <h2 className='text-xl font-semibold mb-3'>Posts</h2>
-        <div className='grid gap-4'>
-          {posts?.posts?.map((p: Post) => (
-            <PostCard key={p.id} post={p} />
-          ))}
+        <div className='mb-3 flex items-center gap-2 border-b'>
+          <button
+            className={`px-3 py-2 ${
+              tab === 'posts' ? 'border-b-2 border-blue-600 text-blue-600' : ''
+            }`}
+            onClick={() => {
+              setTab('posts')
+              setPage(1)
+            }}
+          >
+            Posts
+          </button>
+          <button
+            className={`px-3 py-2 ${
+              tab === 'followers'
+                ? 'border-b-2 border-blue-600 text-blue-600'
+                : ''
+            }`}
+            onClick={() => {
+              setTab('followers')
+              setPage(1)
+            }}
+          >
+            Followers
+          </button>
+          <button
+            className={`px-3 py-2 ${
+              tab === 'following'
+                ? 'border-b-2 border-blue-600 text-blue-600'
+                : ''
+            }`}
+            onClick={() => {
+              setTab('following')
+              setPage(1)
+            }}
+          >
+            Following
+          </button>
         </div>
+
+        {tab === 'posts' && (
+          <div className='grid gap-4'>
+            {list?.map((p: Post) => (
+              <PostCard key={p.id} post={p} />
+            ))}
+          </div>
+        )}
+
+        {tab !== 'posts' && (
+          <div className='grid gap-3'>
+            {list?.map((u: any) => (
+              <Link
+                key={u.id}
+                href={`/users/${u.id}`}
+                className='bg-white border rounded p-4 flex items-center justify-between'
+              >
+                <div>
+                  <div className='font-medium'>@{u.username}</div>
+                  <div className='text-sm text-gray-600'>{u.bio}</div>
+                </div>
+                <div className='text-sm text-gray-600'>
+                  Followers {u.followers_count} • Posts {u.posts_count}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {pagination && (
+          <div className='mt-3 flex items-center gap-3'>
+            <button
+              disabled={!pagination.has_prev}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className='px-3 py-1 rounded border disabled:opacity-50'
+            >
+              Prev
+            </button>
+            <span className='text-sm'>
+              Page {pagination.page} / {pagination.pages || 1}
+            </span>
+            <button
+              disabled={!pagination.has_next}
+              onClick={() => setPage((p) => p + 1)}
+              className='px-3 py-1 rounded border disabled:opacity-50'
+            >
+              Next
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )
